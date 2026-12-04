@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('duo', {
   privacyAction: (action, input) => ipcRenderer.invoke('privacy:action', action, input),
   accountAction: (action, input) => ipcRenderer.invoke('account:action', action, input),
   accountPicker: (side, anchor) => ipcRenderer.invoke('ui:account-picker', side, anchor),
-  overlay: (mode, focus = false) => ipcRenderer.invoke('ui:overlay', mode, focus),
+  overlay: (mode, focus = false, expectedMode) => ipcRenderer.invoke('ui:overlay', mode, focus, expectedMode),
   updateAction: action => ipcRenderer.invoke('update:action', action),
   windowAction: action => ipcRenderer.invoke('window:action', action),
   setLanguage: value => ipcRenderer.invoke('language:set', value),

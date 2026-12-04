@@ -314,7 +314,7 @@ function showOverlay(mode, focus = false) {
   if (privacy.snapshot().locked) mode = 'lock';
   if (!['rail', 'add', 'manage', 'privacy', 'blur', 'lock', 'pick-left', 'pick-right', null].includes(mode)) return;
   if (mode && mode.startsWith('pick-') && !pickerAnchor) return;
-  if (mode === 'rail' && (!state().headerHidden || videoFullscreen?.id)) return;
+  if (mode === 'rail' && (!state().headerHidden || videoFullscreen?.id || (overlayMode && overlayMode !== 'rail'))) return;
   if (mode && !overlayMode) overlayReturnFocus = webContents.getFocusedWebContents();
   const hadOverlayFocus = overlay.webContents.isFocused();
   overlayMode = mode; if (!pickingAccount()) pickerAnchor = undefined;
@@ -439,7 +439,7 @@ ipcMain.handle('ui:account-picker',(event,side,anchor)=>{
  pickerAnchor=anchor;showOverlay('pick-'+side);return {ok:true};
 });
 
-ipcMain.handle('ui:overlay', (event, mode, focus) => { if (ownUI(event)) showOverlay(mode, focus === true); });
+ipcMain.handle('ui:overlay', (event, mode, focus, expectedMode) => { if (ownUI(event) && (expectedMode === undefined || expectedMode === overlayMode)) showOverlay(mode, focus === true); });
 let accountActions = Promise.resolve();
 ipcMain.handle('account:action', (event, action, input) => {
   if (!editableUI(event)) return null;

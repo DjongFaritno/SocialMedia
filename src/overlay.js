@@ -38,7 +38,7 @@ document.querySelector('#add-form').addEventListener('submit', async event => {
 });
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('cancel', event => { event.preventDefault(); void window.duo.overlay(null); }));
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); void window.duo.overlay(null); } });
-window.addEventListener('mouseout', event => { if (!event.relatedTarget && currentState?.overlayMode === 'rail') void window.duo.overlay(null); });
+window.addEventListener('mouseout', event => { if (!event.relatedTarget && currentState?.overlayMode === 'rail') void window.duo.overlay(null, false, 'rail'); });
 railEvents(() => currentState); window.duo.onState(render); window.duo.getState().then(render);
 
 let pickerSignature;
