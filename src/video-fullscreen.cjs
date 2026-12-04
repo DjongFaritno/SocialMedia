@@ -49,7 +49,7 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
     setWindowFullscreen(win, true, platform);
     arrange(); contents.focus();
    };
-   if (platform === 'darwin' && !active.wasFullscreen) {
+   if (platform === 'darwin') {
     // The native event precedes Chromium's fullscreen acknowledgement. Changing
     // the NSWindow synchronously here can strand requestFullscreen's promise.
     void contents.executeJavaScript('new Promise(resolve => { const done = () => requestAnimationFrame(() => resolve()); if (document.fullscreenElement) done(); else document.addEventListener("fullscreenchange", done, { once: true }); })').then(enterWindow).catch(() => {});
