@@ -158,7 +158,7 @@ function arrange() {
     overlay.setBackgroundColor(presentation.background);
     overlay.setBounds(pickingAccount() ? accountPickerBounds(width,height) : overlayMode === 'rail' ? { x: 0, y: state().headerHidden ? 0 : 80, width: 88, height: Math.max(1, height - 40 - (state().headerHidden ? 0 : 80)) } : { x: 0, y: 0, width, height });
   }
-  if (!win.isMaximized() && !win.isFullScreen()) { const [w, h] = win.getSize(); settings.width = w; settings.height = h; }
+  if (!win.isMaximized() && !win.isFullScreen() && !win.isSimpleFullScreen()) { const [w, h] = win.getSize(); settings.width = w; settings.height = h; }
   queueSave(); send();
 }
 async function external(url, accountId) {

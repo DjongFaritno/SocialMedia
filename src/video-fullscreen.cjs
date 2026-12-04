@@ -1,5 +1,5 @@
 // HTML fullscreen in a WebContentsView does not resize its native panel.
-function createVideoFullscreen({ win, arrange, eligible }) {
+function createVideoFullscreen({ win, arrange, eligible, platform = process.platform }) {
  let active = null, revision = 0;
  const exitDocument = contents => {
   return contents.isDestroyed() ? Promise.resolve() : contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(error => { console.warn('HTML fullscreen exit:', error.message); });
@@ -19,7 +19,8 @@ function createVideoFullscreen({ win, arrange, eligible }) {
     if (!win.isDestroyed() && !active && !win.isFullScreen() && previous.bounds) win.setContentBounds(previous.bounds);
    };
    if (!previous.wasFullscreen && previous.bounds && win.isFullScreen()) win.once('leave-full-screen', restoreBounds);
-   if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
+   if (previous.simple) win.setSimpleFullScreen(false);
+   else if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
    if (!win.isFullScreen()) restoreBounds();
    arrange();
   };
@@ -33,7 +34,13 @@ function createVideoFullscreen({ win, arrange, eligible }) {
    if (active) exit();
    revision++;
    active = { id, contents, wasFullscreen: previous ? previous.wasFullscreen : win.isFullScreen(), bounds: previous ? previous.bounds : !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
-   win.setFullScreen(true); arrange(); contents.focus();
+   // Native macOS Spaces transitions can leave a child WebContentsView's
+   // HTML fullscreen state waiting for a window-level acknowledgement. Video
+   // uses the supported pre-Lion mode instead; existing native fullscreen stays.
+   active.simple = previous ? previous.simple : platform === 'darwin' && !active.wasFullscreen;
+   if (active.simple) win.setSimpleFullScreen(true);
+   else win.setFullScreen(true);
+   arrange(); contents.focus();
   });
   contents.on('leave-html-full-screen', () => { if (active?.contents === contents) void exit(); });
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {

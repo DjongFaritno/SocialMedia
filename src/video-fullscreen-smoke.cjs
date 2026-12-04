@@ -8,6 +8,16 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
    await new Promise(resolve => setTimeout(resolve, 40));
   }
  };
+ const fullscreen = () => win.isFullScreen() || win.isSimpleFullScreen();
+ const setNativeFullscreen = async value => {
+  if (win.isFullScreen() === value) return;
+  await new Promise((resolve, reject) => {
+   const event = value ? 'enter-full-screen' : 'leave-full-screen';
+   const timer = setTimeout(() => { win.removeListener(event, done); reject(Error('Native fullscreen transition timed out')); }, 10000);
+   const done = () => { clearTimeout(timer); resolve(); };
+   win.once(event, done); win.setFullScreen(value);
+  });
+ };
  const sameBounds = (a, b) => ['x', 'y', 'width', 'height'].every(key => a[key] === b[key]);
  for (const side of ['left', 'right']) {
   const view = views[settings.slots[side]], other = views[settings.slots[side === 'left' ? 'right' : 'left']];
@@ -17,25 +27,24 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
   try {
    await contents.loadURL(SERVICES[service].url);
    for (const initiallyFullscreen of [false, true]) {
-    win.setFullScreen(initiallyFullscreen);
-    await wait(() => win.isFullScreen() === initiallyFullscreen);
+    await setNativeFullscreen(initiallyFullscreen);
     await new Promise(resolve => setTimeout(resolve, 200));
     const oldBounds = view.getBounds();
     await contents.executeJavaScript('document.querySelector("video").requestFullscreen()', true);
     await wait(() => {
      const [width, height] = win.getContentSize();
-     return win.isFullScreen() && sameBounds(view.getBounds(), { x: 0, y: 0, width, height }) && !other.getVisible();
+     return fullscreen() && sameBounds(view.getBounds(), { x: 0, y: 0, width, height }) && !other.getVisible();
     });
     assert.equal(await contents.executeJavaScript('document.fullscreenElement.id'), 'video');
     if (initiallyFullscreen) await contents.executeJavaScript('document.exitFullscreen()');
     else { contents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); contents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
-    await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && win.isFullScreen() === initiallyFullscreen && sameBounds(view.getBounds(), oldBounds) && other.getVisible()).catch(async error => { console.error({side, initiallyFullscreen, htmlFullscreen: await contents.executeJavaScript('Boolean(document.fullscreenElement)'), nativeFullscreen: win.isFullScreen(), oldBounds, bounds: view.getBounds(), otherVisible: other.getVisible()}); throw error; });
+    await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && !win.isSimpleFullScreen() && win.isFullScreen() === initiallyFullscreen && sameBounds(view.getBounds(), oldBounds) && other.getVisible()).catch(async error => { console.error({side, initiallyFullscreen, htmlFullscreen: await contents.executeJavaScript('Boolean(document.fullscreenElement)'), nativeFullscreen: win.isFullScreen(), simpleFullscreen: win.isSimpleFullScreen(), oldBounds, bounds: view.getBounds(), otherVisible: other.getVisible()}); throw error; });
    }
-   win.setFullScreen(false); await wait(() => !win.isFullScreen());
+   await setNativeFullscreen(false);
    await contents.executeJavaScript('document.querySelector("video").requestFullscreen()', true);
-   await wait(() => win.isFullScreen());
+   await wait(fullscreen);
    showOverlay('manage');
-   await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && !win.isFullScreen());
+   await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && !fullscreen());
    assert.equal(view.getVisible(), false, 'Modal privacy boundary remains above the video');
    showOverlay(null);
   } finally {

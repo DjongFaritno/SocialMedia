@@ -2,13 +2,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createVideoFullscreen } = require('../src/video-fullscreen.cjs');
-function fixture(initial = false) {
+function fixture(initial = false, platform = 'linux') {
+ let simple = false;
  let fullscreen = initial, allowed = true, layouts = 0;
- const win = Object.assign(new EventEmitter(), { isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
+ const win = Object.assign(new EventEmitter(), { isSimpleFullScreen: () => simple, setSimpleFullScreen: value => { simple = value; }, isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
  const contents = new EventEmitter();
  let exits = 0;
  Object.assign(contents, { isDestroyed: () => false, executeJavaScript: async () => { exits++; }, focus() {} });
- const controller = createVideoFullscreen({ win, arrange: () => layouts++, eligible: () => allowed });
+ const controller = createVideoFullscreen({ win, platform, arrange: () => layouts++, eligible: () => allowed });
  controller.attach('video', contents);
  return { controller, contents, win, deny: () => { allowed = false; }, get exits() { return exits; }, get layouts() { return layouts; } };
 }
@@ -58,4 +59,16 @@ test('native exit waits for Chromium to clear HTML fullscreen', async () => {
  assert.equal(f.win.isFullScreen(), true, 'Native transition must wait for the document');
  finishDocument(); await exited;
  assert.equal(f.win.isFullScreen(), false);
+});
+
+test('macOS video uses simple fullscreen without starting a Spaces transition', async () => {
+ const f = fixture(false, 'darwin');
+ f.contents.emit('enter-html-full-screen');
+ assert.equal(f.win.isSimpleFullScreen(), true); assert.equal(f.win.isFullScreen(), false);
+ await f.controller.exit();
+ assert.equal(f.win.isSimpleFullScreen(), false); assert.equal(f.win.isFullScreen(), false);
+ const native = fixture(true, 'darwin');
+ native.contents.emit('enter-html-full-screen');
+ assert.equal(native.win.isSimpleFullScreen(), false);
+ await native.controller.exit(); assert.equal(native.win.isFullScreen(), true);
 });

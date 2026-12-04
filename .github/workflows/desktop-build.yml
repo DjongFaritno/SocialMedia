@@ -80,6 +80,11 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Verify macOS fullscreen transitions before packaging
+        timeout-minutes: 2
+        run: |
+          node node_modules/electron/install.js
+          ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron . --smoke-fullscreen
       - name: Build universal DMG and ZIP
         run: npm run dist:mac
         env:
