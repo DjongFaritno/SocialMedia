@@ -1,14 +1,18 @@
 // HTML fullscreen in a WebContentsView does not resize its native panel.
 function createVideoFullscreen({ win, arrange, eligible }) {
- let active = null;
+ let active = null, revision = 0;
  const exitDocument = contents => {
-  if (!contents.isDestroyed()) void contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(() => {});
+  return contents.isDestroyed() ? Promise.resolve() : contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(error => { console.warn('HTML fullscreen exit:', error.message); });
  };
  function exit(requestDocument = true, restoreWindow = true) {
   if (!active) return;
-  const previous = active; active = null;
-  if (requestDocument) exitDocument(previous.contents);
-  if (!win.isDestroyed()) {
+  const previous = active, current = ++revision; active = null;
+  // Restore panel visibility immediately (including privacy overlays), but let
+  // Chromium finish leaving HTML fullscreen before starting the native macOS
+  // transition. Concurrent transitions can leave document.fullscreenElement set.
+  arrange();
+  const finish = () => {
+   if (win.isDestroyed() || current !== revision) return;
    // Some window managers restore the outer size before restoring decorations.
    // Restore the prior content area after the native transition finishes.
    const restoreBounds = () => {
@@ -18,17 +22,20 @@ function createVideoFullscreen({ win, arrange, eligible }) {
    if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
    if (!win.isFullScreen()) restoreBounds();
    arrange();
-  }
+  };
+  return requestDocument ? exitDocument(previous.contents).then(finish) : finish();
  }
  function attach(id, contents) {
   contents.on('enter-html-full-screen', () => {
    if (!eligible(id)) { exitDocument(contents); return; }
    if (active?.contents === contents) return;
+   const previous = active;
    if (active) exit();
-   active = { id, contents, wasFullscreen: win.isFullScreen(), bounds: !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
+   revision++;
+   active = { id, contents, wasFullscreen: previous ? previous.wasFullscreen : win.isFullScreen(), bounds: previous ? previous.bounds : !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
    win.setFullScreen(true); arrange(); contents.focus();
   });
-  contents.on('leave-html-full-screen', () => { if (active?.contents === contents) exit(false); });
+  contents.on('leave-html-full-screen', () => { if (active?.contents === contents) void exit(); });
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
    if (mainFrame && !inPlace && active?.contents === contents) exit();
   });
