@@ -44,11 +44,15 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
     else if (!win.isFullScreen()) win.setFullScreen(true);
     arrange(); contents.focus();
    };
-   if (platform === 'darwin') {
+   if (platform === 'darwin' && active.simple) {
     // The native event precedes Chromium's fullscreen acknowledgement. Changing
     // the NSWindow synchronously here can strand requestFullscreen's promise.
     void contents.executeJavaScript('new Promise(resolve => { const done = () => requestAnimationFrame(() => resolve()); if (document.fullscreenElement) done(); else document.addEventListener("fullscreenchange", done, { once: true }); })').then(enterWindow).catch(() => {});
-   } else enterWindow();
+   } else {
+    // When the window is already fullscreen, resizing the child view is what
+    // delivers the visual-properties acknowledgement Chromium is waiting for.
+    enterWindow();
+   }
   });
   contents.on('leave-html-full-screen', () => { if (active?.contents === contents) void exit(); });
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
