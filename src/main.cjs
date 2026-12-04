@@ -314,7 +314,7 @@ function showOverlay(mode, focus = false) {
   if (privacy.snapshot().locked) mode = 'lock';
   if (!['rail', 'add', 'manage', 'privacy', 'blur', 'lock', 'pick-left', 'pick-right', null].includes(mode)) return;
   if (mode && mode.startsWith('pick-') && !pickerAnchor) return;
-  if (mode === 'rail' && !state().headerHidden) return;
+  if (mode === 'rail' && (!state().headerHidden || videoFullscreen?.id)) return;
   if (mode && !overlayMode) overlayReturnFocus = webContents.getFocusedWebContents();
   const hadOverlayFocus = overlay.webContents.isFocused();
   overlayMode = mode; if (!pickingAccount()) pickerAnchor = undefined;
@@ -524,7 +524,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const operation = accountActions.then(run, run); accountActions = operation.catch(() => {}); return operation;
     }
   });
-  videoFullscreen = createVideoFullscreen({ win, arrange, trace: (event, details) => { if (fullscreenSmoke) console.log('VIDEO FULLSCREEN EVENT', event, details); }, eligible: id => Object.values(settings.slots).includes(id) && !accountConcealed(id) && !overlayMode });
+  videoFullscreen = createVideoFullscreen({ win, arrange, trace: (event, details) => { if (fullscreenSmoke) console.log('VIDEO FULLSCREEN EVENT', event, details); }, eligible: id => { if (overlayMode === 'rail') showOverlay(null); if (fullscreenSmoke) console.log('VIDEO FULLSCREEN ELIGIBILITY', { id, overlayMode, concealed: accountConcealed(id) }); return Object.values(settings.slots).includes(id) && !accountConcealed(id) && !overlayMode; } });
   updates = createUpdates({ t, app, net, dialog, shell, getWindow: () => aboutWindow && !aboutWindow.isDestroyed() ? aboutWindow : win, getSettings: () => settings, save, notify: send });
   buildMenu();
   nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) updateColors(); });
