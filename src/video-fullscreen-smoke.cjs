@@ -48,7 +48,7 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
     await wait(() => {
      const [width, height] = win.getContentSize();
      return fullscreen() && sameBounds(view.getBounds(), { x: 0, y: 0, width, height }) && !other.getVisible();
-    });
+    }).catch(async error => { console.error('ENTER STATE', { fullscreen: fullscreen(), bounds: view.getBounds(), size: win.getContentSize(), otherVisible: other.getVisible(), html: await contents.executeJavaScript('Boolean(document.fullscreenElement)') }); throw error; });
     assert.equal(await contents.executeJavaScript('document.fullscreenElement.id'), 'video');
     console.log('VIDEO FULLSCREEN EXIT REQUEST');
     if (initiallyFullscreen) await evaluate(contents, 'document.exitFullscreen()');
