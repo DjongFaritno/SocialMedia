@@ -1,7 +1,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, session, nativeTheme, systemPreferences, nativeImage, net, webContents, powerMonitor } = require('electron');
 const { createAccountActivation } = require('./account-activation.cjs');
 const { connectionFailure } = require('./connection.cjs');
-const { createVideoFullscreen } = require('./video-fullscreen.cjs');
+const { createVideoFullscreen, isWindowFullscreen, setWindowFullscreen } = require('./video-fullscreen.cjs');
 const { overlayPresentation } = require('./presentation.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -54,7 +54,7 @@ const uiURL = pathToFileURL(path.join(__dirname, 'index.html')).href;
 function save() { clearTimeout(saveTimer); fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { mode: 0o600 }); }
 function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
 function state() {
-  const fullscreen = win.isFullScreen();
+  const fullscreen = isWindowFullscreen(win);
   return { ...settings, blurSupport: blurSupport(), blurStatuses, privacy: privacy ? { ...privacy.snapshot(), ...biometrics.snapshot(), biometricStartupError } : undefined, updates: updates?.snapshot(), statuses, networkOnline: net.isOnline(), fullscreen, effectiveTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', headerHidden: fullscreen ? !fullscreenHeaderVisible : settings.hideHeader };
 }
 function send() { if (win && !win.isDestroyed()) win.webContents.send('state', { ...state(), overlayMode }); if (overlay && !overlay.webContents.isDestroyed()) overlay.webContents.send('state', { ...state(), overlayMode }); }
@@ -118,10 +118,10 @@ function windowAction(action) {
   if (action === 'about') showAbout();
   if (action === 'fullscreen') {
     if (videoFullscreen?.id) videoFullscreen.exit();
-    else win.setFullScreen(!win.isFullScreen());
+    else { setWindowFullscreen(win, !isWindowFullscreen(win)); fullscreenHeaderVisible = false; updatePresentation(); }
   }
   if (action === 'header') {
-    if (win.isFullScreen()) fullscreenHeaderVisible = !fullscreenHeaderVisible;
+    if (isWindowFullscreen(win)) fullscreenHeaderVisible = !fullscreenHeaderVisible;
     else settings.hideHeader = !settings.hideHeader;
     updatePresentation();
   }
@@ -141,7 +141,7 @@ function shortcuts(contents) {
     if (key === 'escape' && videoFullscreen?.id) { event.preventDefault(); videoFullscreen.exit(); return; }
     if (key === 'f11') { event.preventDefault(); windowAction('fullscreen'); }
     else if ((input.control || input.meta) && input.shift && key === 'h') { event.preventDefault(); windowAction('header'); }
-    else if (key === 'escape' && win.isFullScreen()) { event.preventDefault(); win.setFullScreen(false); }
+    else if (key === 'escape' && isWindowFullscreen(win)) { event.preventDefault(); windowAction('fullscreen'); }
   });
 }
 function arrange() {
@@ -158,7 +158,7 @@ function arrange() {
     overlay.setBackgroundColor(presentation.background);
     overlay.setBounds(pickingAccount() ? accountPickerBounds(width,height) : overlayMode === 'rail' ? { x: 0, y: state().headerHidden ? 0 : 80, width: 88, height: Math.max(1, height - 40 - (state().headerHidden ? 0 : 80)) } : { x: 0, y: 0, width, height });
   }
-  if (!win.isMaximized() && !win.isFullScreen() && !win.isSimpleFullScreen()) { const [w, h] = win.getSize(); settings.width = w; settings.height = h; }
+  if (!win.isMaximized() && !isWindowFullscreen(win)) { const [w, h] = win.getSize(); settings.width = w; settings.height = h; }
   queueSave(); send();
 }
 async function external(url, accountId) {
@@ -238,11 +238,6 @@ function addService(account) {
     });
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (!permitted(wc, permission, details.requestingUrl)) { callback(false); return; }
-      if (fullscreenSmoke && permission === 'fullscreen') console.log('VIDEO FULLSCREEN PERMISSION', id, win.isFullScreen());
-      if (permission === 'fullscreen' && wc === views[id]?.webContents) {
-        void videoFullscreen.prepare(id, wc).then(ready => callback(ready && permitted(wc, permission, details.requestingUrl))).catch(() => callback(false));
-        return;
-      }
       if (permission !== 'media') { callback(true); return; }
       void mediaGate.requestTypes(details.mediaTypes || []).then(granted => callback(granted && permitted(wc, permission, details.requestingUrl))).catch(() => callback(false));
     });
@@ -514,7 +509,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   idleTimer = setInterval(() => { try { privacy.idle(powerMonitor.getSystemIdleTime()); } catch { /* OS may not expose idle time. */ } }, 5000);
   idleTimer.unref();
   nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
-  win = new BrowserWindow({ show: false, icon: windowIcon, width: settings.width, height: settings.height, minWidth: 1000, minHeight: 650, title: 'DuoChat', backgroundColor: '#edf2f1', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win = new BrowserWindow({ show: false, fullscreenable: process.platform !== 'darwin', icon: windowIcon, width: settings.width, height: settings.height, minWidth: 1000, minHeight: 650, title: 'DuoChat', backgroundColor: '#edf2f1', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   accountActivation = createAccountActivation({
     settings, locked: () => privacy.snapshot().locked,
     reveal: () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (privacy.snapshot().locked) showOverlay('lock'); },

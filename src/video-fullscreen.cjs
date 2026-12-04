@@ -1,6 +1,16 @@
+// macOS uses one fullscreen mode for the shell and embedded video. Keeping both
+// in the current Space avoids unsupported child-view native-Space transitions.
+function isWindowFullscreen(win, platform = process.platform) {
+ return platform === 'darwin' ? win.isSimpleFullScreen() : win.isFullScreen();
+}
+function setWindowFullscreen(win, value, platform = process.platform) {
+ if (isWindowFullscreen(win, platform) === value) return;
+ if (platform === 'darwin') win.setSimpleFullScreen(value);
+ else win.setFullScreen(value);
+}
 // HTML fullscreen in a WebContentsView does not resize its native panel.
 function createVideoFullscreen({ win, arrange, eligible, platform = process.platform, trace = () => {} }) {
- let active = null, revision = 0, prepared = null;
+ let active = null, revision = 0;
  const exitDocument = contents => {
   return contents.isDestroyed() ? Promise.resolve() : contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(error => { console.warn('HTML fullscreen exit:', error.message); });
  };
@@ -16,61 +26,30 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
    // Some window managers restore the outer size before restoring decorations.
    // Restore the prior content area after the native transition finishes.
    const restoreBounds = () => {
-    if (!win.isDestroyed() && !active && !win.isFullScreen() && previous.bounds) win.setContentBounds(previous.bounds);
+    if (!win.isDestroyed() && !active && !isWindowFullscreen(win, platform) && previous.bounds) win.setContentBounds(previous.bounds);
    };
-   if (!previous.wasFullscreen && previous.bounds && win.isFullScreen()) win.once('leave-full-screen', restoreBounds);
-   if (previous.simple) win.setSimpleFullScreen(false);
-   if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
-   if (!win.isFullScreen()) restoreBounds();
+   if (platform !== 'darwin' && !previous.wasFullscreen && previous.bounds && isWindowFullscreen(win, platform)) win.once('leave-full-screen', restoreBounds);
+   if (restoreWindow) setWindowFullscreen(win, previous.wasFullscreen, platform);
+   if (!isWindowFullscreen(win, platform)) restoreBounds();
    arrange();
   };
   return requestDocument ? exitDocument(previous.contents).then(finish) : finish();
  }
- async function prepare(id, contents) {
-  trace('prepare', { id, native: win.isFullScreen() });
-  if (platform !== 'darwin' || !win.isFullScreen()) return true;
-  if (prepared || active || !eligible(id)) return false;
-  const entry = { id, contents, wasFullscreen: true }; prepared = entry;
-  // A WebContentsView cannot reliably acknowledge HTML fullscreen while its
-  // NSWindow is already in a native Space. Leave that Space before granting
-  // the HTML request, then restore it when the video exits.
-  const left = await new Promise(resolve => {
-   const done = () => { clearTimeout(timer); resolve(true); };
-   const timer = setTimeout(() => { win.removeListener('leave-full-screen', done); resolve(false); }, 8000);
-   win.once('leave-full-screen', done); win.setFullScreen(false);
-  });
-  if (!left || win.isDestroyed() || contents.isDestroyed() || !eligible(id)) {
-   prepared = null;
-   if (!win.isDestroyed()) win.setFullScreen(true);
-   return false;
-  }
-  entry.timer = setTimeout(() => {
-   if (prepared === entry) { prepared = null; if (!win.isDestroyed()) win.setFullScreen(true); }
-  }, 8000);
-  return true;
- }
  function attach(id, contents) {
   contents.on('enter-html-full-screen', () => {
-   trace('enter-html', { id, native: win.isFullScreen(), prepared: Boolean(prepared) });
+   trace('enter-html', { id, fullscreen: isWindowFullscreen(win, platform) });
    if (!eligible(id)) { exitDocument(contents); return; }
    if (active?.contents === contents) return;
-   const preparation = prepared?.contents === contents ? prepared : null;
-   if (preparation) { clearTimeout(preparation.timer); prepared = null; }
    const previous = active;
    if (active) exit();
    revision++;
-   active = { id, contents, wasFullscreen: preparation ? true : previous ? previous.wasFullscreen : win.isFullScreen(), bounds: previous ? previous.bounds : !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
-   // Native macOS Spaces transitions can leave a child WebContentsView's
-   // HTML fullscreen state waiting for a window-level acknowledgement. Video
-   // uses the supported pre-Lion mode instead; existing native fullscreen stays.
-   active.simple = previous ? previous.simple : platform === 'darwin' && (Boolean(preparation) || !active.wasFullscreen);
+   active = { id, contents, wasFullscreen: previous ? previous.wasFullscreen : isWindowFullscreen(win, platform), bounds: previous ? previous.bounds : !isWindowFullscreen(win, platform) && !win.isMaximized() ? win.getContentBounds() : null };
    const enterWindow = () => {
     if (active?.contents !== contents || win.isDestroyed()) return;
-    if (active.simple) win.setSimpleFullScreen(true);
-    else if (!win.isFullScreen()) win.setFullScreen(true);
+    setWindowFullscreen(win, true, platform);
     arrange(); contents.focus();
    };
-   if (platform === 'darwin' && active.simple) {
+   if (platform === 'darwin' && !active.wasFullscreen) {
     // The native event precedes Chromium's fullscreen acknowledgement. Changing
     // the NSWindow synchronously here can strand requestFullscreen's promise.
     void contents.executeJavaScript('new Promise(resolve => { const done = () => requestAnimationFrame(() => resolve()); if (document.fullscreenElement) done(); else document.addEventListener("fullscreenchange", done, { once: true }); })').then(enterWindow).catch(() => {});
@@ -88,6 +67,6 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
    if (active?.contents === contents) exit(false);
   });
  }
- return { attach, prepare, exit, get id() { return active?.id; } };
+ return { attach, exit, get id() { return active?.id; } };
 }
-module.exports = { createVideoFullscreen };
+module.exports = { createVideoFullscreen, isWindowFullscreen, setWindowFullscreen };

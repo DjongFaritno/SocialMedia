@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { SERVICES } = require('./accounts.cjs');
+const { isWindowFullscreen, setWindowFullscreen } = require('./video-fullscreen.cjs');
 module.exports = async ({ win, views, settings, showOverlay }) => {
  const wait = async predicate => {
   const deadline = Date.now() + 8000;
@@ -9,8 +10,9 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
   }
  };
  const simpleFullscreen = () => process.platform === 'darwin' && win.isSimpleFullScreen();
- const fullscreen = () => win.isFullScreen() || simpleFullscreen();
- const setNativeFullscreen = async value => {
+ const fullscreen = () => isWindowFullscreen(win);
+ const setAppFullscreen = async value => {
+  if (process.platform === 'darwin') { setWindowFullscreen(win, value); return; }
   if (win.isFullScreen() === value) return;
   await new Promise((resolve, reject) => {
    const event = value ? 'enter-full-screen' : 'leave-full-screen';
@@ -35,8 +37,8 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
   try {
    await contents.loadURL(SERVICES[service].url);
    for (const initiallyFullscreen of [false, true]) {
-    console.log('VIDEO FULLSCREEN CASE', side, initiallyFullscreen ? 'native-window' : 'normal-window');
-    await setNativeFullscreen(initiallyFullscreen);
+    console.log('VIDEO FULLSCREEN CASE', side, initiallyFullscreen ? 'fullscreen-window' : 'normal-window');
+    await setAppFullscreen(initiallyFullscreen);
     await new Promise(resolve => setTimeout(resolve, 200));
     const oldBounds = view.getBounds();
     win.focus(); contents.focus();
@@ -51,9 +53,9 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
     console.log('VIDEO FULLSCREEN EXIT REQUEST');
     if (initiallyFullscreen) await evaluate(contents, 'document.exitFullscreen()');
     else { contents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); contents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
-    await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && !simpleFullscreen() && win.isFullScreen() === initiallyFullscreen && sameBounds(view.getBounds(), oldBounds) && other.getVisible()).catch(async error => { console.error({side, initiallyFullscreen, htmlFullscreen: await contents.executeJavaScript('Boolean(document.fullscreenElement)'), nativeFullscreen: win.isFullScreen(), simpleFullscreen: win.isSimpleFullScreen(), oldBounds, bounds: view.getBounds(), otherVisible: other.getVisible()}); throw error; });
+    await wait(async () => !await contents.executeJavaScript('Boolean(document.fullscreenElement)') && fullscreen() === initiallyFullscreen && sameBounds(view.getBounds(), oldBounds) && other.getVisible()).catch(async error => { console.error({side, initiallyFullscreen, htmlFullscreen: await contents.executeJavaScript('Boolean(document.fullscreenElement)'), nativeFullscreen: win.isFullScreen(), simpleFullscreen: win.isSimpleFullScreen(), oldBounds, bounds: view.getBounds(), otherVisible: other.getVisible()}); throw error; });
    }
-   await setNativeFullscreen(false);
+   await setAppFullscreen(false);
    await evaluate(contents, 'document.querySelector("video").requestFullscreen()', true);
    await wait(fullscreen);
    showOverlay('manage');

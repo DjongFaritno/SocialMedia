@@ -1,10 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createVideoFullscreen } = require('../src/video-fullscreen.cjs');
+const { createVideoFullscreen, isWindowFullscreen, setWindowFullscreen } = require('../src/video-fullscreen.cjs');
 function fixture(initial = false, platform = 'linux') {
- let simple = false;
- let fullscreen = initial, allowed = true, layouts = 0;
+ let simple = platform === 'darwin' && initial;
+ let fullscreen = platform !== 'darwin' && initial, allowed = true, layouts = 0;
  const win = Object.assign(new EventEmitter(), { isSimpleFullScreen: () => simple, setSimpleFullScreen: value => { simple = value; }, isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; win.emit(value ? 'enter-full-screen' : 'leave-full-screen'); }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
  const contents = new EventEmitter();
  let exits = 0;
@@ -61,26 +61,20 @@ test('native exit waits for Chromium to clear HTML fullscreen', async () => {
  assert.equal(f.win.isFullScreen(), false);
 });
 
-test('macOS video uses simple fullscreen without starting a Spaces transition', async () => {
- const f = fixture(false, 'darwin');
- f.contents.emit('enter-html-full-screen');
- await new Promise(resolve => setImmediate(resolve));
- assert.equal(f.win.isSimpleFullScreen(), true); assert.equal(f.win.isFullScreen(), false);
- await f.controller.exit();
- assert.equal(f.win.isSimpleFullScreen(), false); assert.equal(f.win.isFullScreen(), false);
- const native = fixture(true, 'darwin');
- native.contents.emit('enter-html-full-screen');
- await new Promise(resolve => setImmediate(resolve));
- assert.equal(native.win.isSimpleFullScreen(), false);
- await native.controller.exit(); assert.equal(native.win.isFullScreen(), true);
+test('macOS video restores both normal and existing app fullscreen without Spaces', async () => {
+ for (const initial of [false, true]) {
+  const f = fixture(initial, 'darwin');
+  f.contents.emit('enter-html-full-screen'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.win.isSimpleFullScreen(), true); assert.equal(f.win.isFullScreen(), false);
+  await f.controller.exit();
+  assert.equal(f.win.isSimpleFullScreen(), initial); assert.equal(f.win.isFullScreen(), false);
+ }
 });
-
-test('macOS native Space is left before granting video fullscreen and restored afterwards', async () => {
- const f = fixture(true, 'darwin');
- assert.equal(await f.controller.prepare('video', f.contents), true);
- assert.equal(f.win.isFullScreen(), false);
- f.contents.emit('enter-html-full-screen'); await new Promise(resolve => setImmediate(resolve));
- assert.equal(f.win.isSimpleFullScreen(), true);
- await f.controller.exit();
- assert.equal(f.win.isSimpleFullScreen(), false); assert.equal(f.win.isFullScreen(), true);
+test('app fullscreen helpers use the same mode as video on each platform', () => {
+ for (const platform of ['darwin', 'linux', 'win32']) {
+  const f = fixture(false, platform);
+  setWindowFullscreen(f.win, true, platform); assert.equal(isWindowFullscreen(f.win, platform), true);
+  if (platform === 'darwin') assert.equal(f.win.isFullScreen(), false);
+  setWindowFullscreen(f.win, false, platform); assert.equal(isWindowFullscreen(f.win, platform), false);
+ }
 });
