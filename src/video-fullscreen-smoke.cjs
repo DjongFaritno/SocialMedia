@@ -39,7 +39,7 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
    for (const initiallyFullscreen of [false, true]) {
     console.log('VIDEO FULLSCREEN CASE', side, initiallyFullscreen ? 'fullscreen-window' : 'normal-window');
     await setAppFullscreen(initiallyFullscreen);
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await new Promise(resolve => setTimeout(resolve, process.platform === 'darwin' ? 1200 : 200));
     const oldBounds = view.getBounds();
     win.focus(); contents.focus();
     console.log('VIDEO FULLSCREEN REQUEST', await contents.executeJavaScript('({ focused: document.hasFocus(), visibility: document.visibilityState, fullscreen: Boolean(document.fullscreenElement) })'));
