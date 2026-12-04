@@ -64,11 +64,13 @@ test('native exit waits for Chromium to clear HTML fullscreen', async () => {
 test('macOS video uses simple fullscreen without starting a Spaces transition', async () => {
  const f = fixture(false, 'darwin');
  f.contents.emit('enter-html-full-screen');
+ await new Promise(resolve => setImmediate(resolve));
  assert.equal(f.win.isSimpleFullScreen(), true); assert.equal(f.win.isFullScreen(), false);
  await f.controller.exit();
  assert.equal(f.win.isSimpleFullScreen(), false); assert.equal(f.win.isFullScreen(), false);
  const native = fixture(true, 'darwin');
  native.contents.emit('enter-html-full-screen');
+ await new Promise(resolve => setImmediate(resolve));
  assert.equal(native.win.isSimpleFullScreen(), false);
  await native.controller.exit(); assert.equal(native.win.isFullScreen(), true);
 });

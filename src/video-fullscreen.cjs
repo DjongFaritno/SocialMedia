@@ -38,9 +38,17 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
    // HTML fullscreen state waiting for a window-level acknowledgement. Video
    // uses the supported pre-Lion mode instead; existing native fullscreen stays.
    active.simple = previous ? previous.simple : platform === 'darwin' && !active.wasFullscreen;
-   if (active.simple) win.setSimpleFullScreen(true);
-   else win.setFullScreen(true);
-   arrange(); contents.focus();
+   const enterWindow = () => {
+    if (active?.contents !== contents || win.isDestroyed()) return;
+    if (active.simple) win.setSimpleFullScreen(true);
+    else if (!win.isFullScreen()) win.setFullScreen(true);
+    arrange(); contents.focus();
+   };
+   if (platform === 'darwin') {
+    // The native event precedes Chromium's fullscreen acknowledgement. Changing
+    // the NSWindow synchronously here can strand requestFullscreen's promise.
+    void contents.executeJavaScript('new Promise(resolve => { const done = () => requestAnimationFrame(() => resolve()); if (document.fullscreenElement) done(); else document.addEventListener("fullscreenchange", done, { once: true }); })').then(enterWindow).catch(() => {});
+   } else enterWindow();
   });
   contents.on('leave-html-full-screen', () => { if (active?.contents === contents) void exit(); });
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
