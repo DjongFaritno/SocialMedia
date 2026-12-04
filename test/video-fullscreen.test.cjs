@@ -1,0 +1,48 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createVideoFullscreen } = require('../src/video-fullscreen.cjs');
+function fixture(initial = false) {
+ let fullscreen = initial, allowed = true, layouts = 0;
+ const win = Object.assign(new EventEmitter(), { isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
+ const contents = new EventEmitter();
+ let exits = 0;
+ Object.assign(contents, { isDestroyed: () => false, executeJavaScript: async () => { exits++; }, focus() {} });
+ const controller = createVideoFullscreen({ win, arrange: () => layouts++, eligible: () => allowed });
+ controller.attach('video', contents);
+ return { controller, contents, win, deny: () => { allowed = false; }, get exits() { return exits; }, get layouts() { return layouts; } };
+}
+test('HTML fullscreen owns the entire window and restores its previous native mode', () => {
+ for (const initial of [false, true]) {
+  const f = fixture(initial);
+  f.contents.emit('enter-html-full-screen');
+  assert.equal(f.controller.id, 'video'); assert.equal(f.win.isFullScreen(), true);
+  f.contents.emit('enter-html-full-screen'); // Duplicate events must not overwrite the prior mode.
+  f.contents.emit('leave-html-full-screen');
+  assert.equal(f.controller.id, undefined); assert.equal(f.win.isFullScreen(), initial);
+  assert.equal(f.layouts, 2);
+ }
+});
+test('Escape/privacy exit releases the document and ignores its late leave event', () => {
+ const f = fixture(); f.contents.emit('enter-html-full-screen'); f.controller.exit();
+ assert.equal(f.exits, 1); assert.equal(f.win.isFullScreen(), false);
+ f.contents.emit('leave-html-full-screen'); assert.equal(f.layouts, 2);
+});
+test('hidden accounts cannot take over the window', () => {
+ const f = fixture(); f.deny(); f.contents.emit('enter-html-full-screen');
+ assert.equal(f.controller.id, undefined); assert.equal(f.win.isFullScreen(), false); assert.equal(f.exits, 1);
+});
+test('native fullscreen exit is not reversed when video started in fullscreen', () => {
+ const f = fixture(true); f.contents.emit('enter-html-full-screen');
+ f.win.setFullScreen(false); f.controller.exit(true, false);
+ assert.equal(f.win.isFullScreen(), false); assert.equal(f.exits, 1);
+});
+test('navigation, crashes and destruction restore the window; in-page navigation does not', () => {
+ for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed']) {
+  const f = fixture(); f.contents.emit('enter-html-full-screen');
+  f.contents.emit('did-start-navigation', {}, 'https://example.com/#x', true, true);
+  assert.equal(f.controller.id, 'video');
+  f.contents.emit(event, {}, 'https://example.com/', false, true);
+  assert.equal(f.controller.id, undefined); assert.equal(f.win.isFullScreen(), false);
+ }
+});

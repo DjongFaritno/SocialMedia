@@ -7,6 +7,8 @@ module.exports = async ({ app, win, views, settings, state, overlay, showOverlay
  const ready = async () => { const deadline = Date.now() + 8000; while (Object.values(views).some(view => view.webContents.isLoading())) { if (Date.now() > deadline) throw Error('Views did not load'); await sleep(40); } await sleep(100); };
  const ui = code => win.webContents.executeJavaScript(code);
  await ready(); assert.equal(Object.keys(views).length, 2);
+ await require('./video-fullscreen-smoke.cjs')({ win, views, settings, showOverlay });
+ await require('./account-experience-smoke.cjs')({ win, views, settings, state, handleAccountAction, privacy });
  const withdrawnProfiles=[{id:'account-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',service:'googlechat',name:'K-Team',keepActive:true,permissions:true},{id:'account-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',service:'teams',name:'Office',keepActive:true,permissions:true}];
  settings.retiredAccounts.push(...withdrawnProfiles);
  for(const profile of withdrawnProfiles){assert.equal((await ui('window.duo.accountAction("select",'+JSON.stringify({side:'left',id:profile.id})+')')).ok,false);assert.equal(views[profile.id],undefined);}

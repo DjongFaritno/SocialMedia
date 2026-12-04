@@ -2,7 +2,7 @@
 
 Dua ruang. Akunnya terserah kamu.
 
-DuoChat membuka dua akun layanan web berdampingan dalam satu aplikasi desktop. Versi **2.0.7** mendukung Messenger, Facebook, WeChat, Slack, dan LinkedIn ke pilihan WhatsApp, Telegram, Discord, X, Instagram, dan Threads. Panel memakai tampilan web resmi masing-masing layanan.
+DuoChat membuka dua akun layanan web berdampingan dalam satu aplikasi desktop. Versi **2.0.8** mendukung Messenger, Facebook, WeChat, Slack, dan LinkedIn ke pilihan WhatsApp, Telegram, Discord, X, Instagram, dan Threads. Panel memakai tampilan web resmi masing-masing layanan.
 
 ## Coba dan jalankan
 
@@ -116,3 +116,12 @@ Dialog diurutkan ke lapisan teratas tanpa remove/add ulang native view. Electron
 
 
 Google Chat dan Microsoft Teams sementara ditarik dari rilis publik. Implementasi dan rencana riset disimpan di [branch research/google-chat-ms-teams](https://github.com/DjongFaritno/SocialMedia/tree/research/google-chat-ms-teams). Metadata akun lama disimpan dalam `settings.retiredAccounts`; kedua layanan tidak dibuka, tidak menerima izin layanan, dan tidak dipilih di panel. Folder sesi lokal tidak dihapus. Panel lama dialihkan ke akun yang masih didukung.
+
+
+### Status akun, notifikasi, dan pemulihan koneksi
+
+Sidebar menandai panel kiri/kanan (L/R), akun latar belakang (●), akun dijeda (II), halaman yang sedang dimuat (…), dan koneksi bermasalah (!). Arahkan pointer atau buka Kelola akun untuk membaca status lengkap dan izin notifikasi. “Web dimuat” menunjukkan halaman sudah dimuat, bukan jaminan sesi login atau koneksi chat layanan.
+
+Klik notifikasi web membuka akun asal di panel terakhirnya. Akun yang sudah terlihat tetap di panelnya. Jika DuoChat terkunci, perpindahan menunggu unlock; panel yang ditutup sementara tetap terlindungi. Notifikasi tetap mengikuti izin DuoChat, pengaturan sistem operasi, dan dukungan versi web layanan.
+
+Halaman gagal memuat menampilkan penyebab yang bisa dikenali (internet, DNS, timeout, atau sertifikat) serta tombol **Hubungkan ulang**. Hanya akun tersebut yang dimuat ulang; akun lain dan sesi login tetap dipertahankan. Halaman yang tidak selesai dimuat selama 30 detik menawarkan pemulihan. DuoChat tidak memuat ulang percakapan secara otomatis saat jaringan berubah.

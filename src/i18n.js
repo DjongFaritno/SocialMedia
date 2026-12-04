@@ -6,6 +6,21 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
  'use strict';
  const english = Object.freeze({
+  "Panel kiri": "Left panel",
+  "Panel kanan": "Right panel",
+  "Akun dijeda; notifikasi tidak diterima.": "Account paused; notifications are not received.",
+  "Tidak ada koneksi internet.": "No internet connection.",
+  "Web dimuat · izin notifikasi aktif": "Page loaded · notifications allowed",
+  "Web dimuat · izin notifikasi nonaktif": "Page loaded · notifications disabled",
+  "Hubungkan ulang": "Reconnect",
+  "Muat ulang hanya akun ini.": "Reload only this account.",
+  "Tidak ada koneksi internet. Periksa jaringan, lalu hubungkan ulang.": "No internet connection. Check your network, then reconnect.",
+  "Alamat layanan tidak ditemukan. Periksa jaringan atau DNS, lalu hubungkan ulang.": "Service address not found. Check your network or DNS, then reconnect.",
+  "Layanan terlalu lama merespons. Coba hubungkan ulang.": "The service took too long to respond. Try reconnecting.",
+  "Sertifikat keamanan layanan bermasalah. Periksa waktu perangkat atau jaringan Anda.": "There is a problem with the service security certificate. Check your device clock or network.",
+  "Layanan gagal dimuat. Hubungkan ulang akun ini atau buka layanan di browser.": "The service failed to load. Reconnect this account or open the service in your browser.",
+  "Halaman akun berhenti. Hubungkan ulang untuk membukanya kembali.": "The account page stopped. Reconnect to open it again.",
+
   "Pengalihan layanan diblokir. Coba Muat ulang atau buka layanan di browser.": "The service redirect was blocked. Try Reload or open the service in your browser.",
   "Dua ruang. Akunnya terserah kamu.": "Two spaces. Your choice of accounts.",
   "Lebar panel kiri": "Left panel width",

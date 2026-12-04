@@ -1,6 +1,7 @@
 const { trusted } = require('./core.cjs');
 
 function servicePermitted(id, enabled, permission, requestingOrigin, contentsURL) {
+  if (permission === 'fullscreen') return trusted(id, requestingOrigin) && trusted(id, contentsURL);
   if (enabled !== true || !['media', 'notifications'].includes(permission)) return false;
   if (!trusted(id,requestingOrigin)) return false;
   if (permission==='notifications' && contentsURL===null) return true;

@@ -37,3 +37,6 @@ body.account-picker-mode{background:#fff;color:#171717;min-width:0;overflow:hidd
 :root[data-theme=dark] .account-option{background:#161616;color:#fff}
 :root[data-theme=dark] .account-option[aria-selected=true]{background:#293e32;color:#fff}
 :root[data-theme=dark] .account-option:hover,:root[data-theme=dark] .account-option:focus{background:#333;color:#fff}
+
+.rail-account[data-status=error] .rail-dot{background:#a63232;color:#fff}.rail-account[data-status=loading] .rail-dot{background:#ad6500;color:#fff}.rail-account[data-status=paused] .rail-dot{background:#66746c;color:#fff}.rail-account[data-status=background] .rail-dot{background:#307b58;color:#fff}
+.account-selector small[data-status=error]{color:#ac3535}:root[data-theme=dark] .account-selector small[data-status=error]{color:#ffaeae}

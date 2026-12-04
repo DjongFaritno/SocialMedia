@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('duo', {
   closeAbout: () => ipcRenderer.invoke('about:close'),
   getAbout: () => ipcRenderer.invoke('about:info'),
   openAuthorWebsite: () => ipcRenderer.invoke('about:website'),
+  networkChanged: () => ipcRenderer.send('network:changed'),
   getState: () => ipcRenderer.invoke('state:get'),
   setRatio: value => ipcRenderer.invoke('ratio:set', value),
   action: (id, action) => ipcRenderer.invoke('service:action', id, action),

@@ -1,4 +1,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell, Menu, session, nativeTheme, systemPreferences, nativeImage, net, webContents, powerMonitor } = require('electron');
+const { createAccountActivation } = require('./account-activation.cjs');
+const { connectionFailure } = require('./connection.cjs');
+const { createVideoFullscreen } = require('./video-fullscreen.cjs');
 const { overlayPresentation } = require('./presentation.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,11 +16,14 @@ const { createPrivacy, defaults: privacyDefaults } = require('./privacy.cjs');
 const { createBiometrics, createStartupUnlock } = require('./biometrics.cjs');
 const { cleanBlurPreferences, accountBlur, blurSupport, attachBlur } = require('./blur.cjs');
 const blurControllers = new Map(), blurStatuses = {};
-let updates, privacy, idleTimer, biometrics, biometricStartupError;
+let updates, privacy, idleTimer, biometrics, biometricStartupError, accountActivation;
+const lastServiceURLs = new Map();
 const privacyHiddenChildren = new Set();
 const mediaGate = nativeMediaGate(process.platform, systemPreferences);
 const dialogSmoke = process.argv.includes('--smoke-dialogs');
-const smoke = process.argv.includes('--smoke') || dialogSmoke;
+const experienceSmoke = process.argv.includes('--smoke-accounts');
+const fullscreenSmoke = process.argv.includes('--smoke-fullscreen');
+const smoke = process.argv.includes('--smoke') || dialogSmoke || fullscreenSmoke || experienceSmoke;
 if (smoke) app.setPath('userData', fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'duochat-smoke-')));
 let win, aboutWindow, overlay, settings, settingsPath, saveTimer;
 const { translate } = require('./i18n.js');
@@ -37,7 +43,7 @@ function focusExistingWindow() {
   pendingFocus = false;
 }
 app.on('second-instance', focusExistingWindow);
-let fullscreenHeaderVisible = false;
+let fullscreenHeaderVisible = false, videoFullscreen;
 const views = {}, statuses = {};
 // Small window icon, decoded once and shared by main/About windows.
 const windowIcon = primaryInstance ? nativeImage.createFromPath(path.join(__dirname, 'assets', 'duochat-window-icon.png')) : null;
@@ -49,7 +55,7 @@ function save() { clearTimeout(saveTimer); fs.writeFileSync(settingsPath, JSON.s
 function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
 function state() {
   const fullscreen = win.isFullScreen();
-  return { ...settings, blurSupport: blurSupport(), blurStatuses, privacy: privacy ? { ...privacy.snapshot(), ...biometrics.snapshot(), biometricStartupError } : undefined, updates: updates?.snapshot(), statuses, fullscreen, effectiveTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', headerHidden: fullscreen ? !fullscreenHeaderVisible : settings.hideHeader };
+  return { ...settings, blurSupport: blurSupport(), blurStatuses, privacy: privacy ? { ...privacy.snapshot(), ...biometrics.snapshot(), biometricStartupError } : undefined, updates: updates?.snapshot(), statuses, networkOnline: net.isOnline(), fullscreen, effectiveTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', headerHidden: fullscreen ? !fullscreenHeaderVisible : settings.hideHeader };
 }
 function send() { if (win && !win.isDestroyed()) win.webContents.send('state', { ...state(), overlayMode }); if (overlay && !overlay.webContents.isDestroyed()) overlay.webContents.send('state', { ...state(), overlayMode }); }
 function updateColors() {
@@ -110,7 +116,10 @@ function ownAbout(event) {
 function windowAction(action) {
   if (privacy?.snapshot().locked && action !== 'fullscreen') return;
   if (action === 'about') showAbout();
-  if (action === 'fullscreen') win.setFullScreen(!win.isFullScreen());
+  if (action === 'fullscreen') {
+    if (videoFullscreen?.id) videoFullscreen.exit();
+    else win.setFullScreen(!win.isFullScreen());
+  }
   if (action === 'header') {
     if (win.isFullScreen()) fullscreenHeaderVisible = !fullscreenHeaderVisible;
     else settings.hideHeader = !settings.hideHeader;
@@ -129,19 +138,21 @@ function shortcuts(contents) {
     const key = input.key.toLowerCase();
     if ((input.control || input.meta) && input.shift && key === 'l') { event.preventDefault(); lockOrSetup(); return; }
     if (key === 'escape' && overlayMode) { event.preventDefault(); showOverlay(null); return; }
+    if (key === 'escape' && videoFullscreen?.id) { event.preventDefault(); videoFullscreen.exit(); return; }
     if (key === 'f11') { event.preventDefault(); windowAction('fullscreen'); }
     else if ((input.control || input.meta) && input.shift && key === 'h') { event.preventDefault(); windowAction('header'); }
     else if (key === 'escape' && win.isFullScreen()) { event.preventDefault(); win.setFullScreen(false); }
   });
 }
 function arrange() {
+  if (videoFullscreen?.id && (!Object.values(settings.slots).includes(videoFullscreen.id) || accountConcealed(videoFullscreen.id) || overlayMode)) videoFullscreen.exit();
   const [width, height] = win.getContentSize();
   const bounds = layout(width, height, settings.ratio, state().headerHidden);
   const presentation = overlayPresentation(overlayMode, process.platform, nativeTheme.shouldUseDarkColors);
   for (const [id, view] of Object.entries(views)) {
     const side = Object.entries(settings.slots).find(([, accountId]) => accountId === id)?.[0];
-    view.setVisible(Boolean(side) && !privacy.concealed(side) && !presentation.hideServices);
-    if (side) view.setBounds(bounds[side === 'left' ? 'whatsapp' : 'telegram']);
+    view.setVisible(Boolean(side) && !privacy.concealed(side) && !presentation.hideServices && (!videoFullscreen?.id || videoFullscreen.id === id));
+    if (side) view.setBounds(videoFullscreen?.id === id ? { x: 0, y: 0, width, height } : bounds[side === 'left' ? 'whatsapp' : 'telegram']);
   }
   if (overlay) {
     overlay.setBackgroundColor(presentation.background);
@@ -180,6 +191,7 @@ function privacyChanged() {
   if (locked) showOverlay('lock');
   else if (overlayMode === 'lock') showOverlay(null);
   else arrange();
+  if (!locked) void accountActivation?.resume();
 }
 function protect(contents, account) {
   const service = account.service;
@@ -234,29 +246,54 @@ function addService(account) {
       item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('downloads'), path.basename(item.getFilename())) });
     });
   }
-  const view = new WebContentsView({ webPreferences: { ...(service === 'telegram' ? { preload: path.join(__dirname, 'telegram-preload.cjs') } : {}), partition: partition(account), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'service-preload.cjs'), partition: partition(account), disableHtmlFullscreenWindowResize: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1c2622' : '#ffffff');
   view.setVisible(false);
   views[id] = view; win.contentView.addChildView(view);
   protect(view.webContents, account); shortcuts(view.webContents);
-  const update = (value, message = '', values = {}) => { if (views[id] === view) { statuses[id] = { state: value, message, values }; send(); } };
-  let showingErrorPage = false;
-  const serviceDocument = url => navigationAllowed(service, url) || (smoke && url.startsWith('data:text/html'));
-  view.webContents.on('did-start-navigation', (_event, url, _inPlace, mainFrame) => {
-    if (mainFrame && !_inPlace && serviceDocument(url)) { showingErrorPage = false; update('loading'); }
+  videoFullscreen.attach(id, view.webContents);
+  view.webContents.on('focus', () => {
+    if (!Object.values(settings.slots).includes(id) && accountById(id)?.permissions && trusted(service, view.webContents.getURL())) void accountActivation.request(id);
   });
-  view.webContents.on('did-finish-load', () => { if (!showingErrorPage && statuses[id]?.state !== 'error' && serviceDocument(view.webContents.getURL())) update('ready'); });
-  view.webContents.on('did-fail-load', (_e, code, _description, _url, mainFrame) => {
-    if (mainFrame && code !== -3 && views[id] === view) {
-      showingErrorPage = true;
-      update('error', 'Gagal memuat ({code}). Periksa koneksi, lalu muat ulang.', {code});
-      void view.webContents.loadFile(path.join(__dirname, settings.language === 'en' ? 'offline-en.html' : 'offline.html')).catch(() => {});
+  const update = (value, message = '', values = {}) => { if (views[id] === view) { statuses[id] = { state: value, message, values }; send(); } };
+  let showingErrorPage = false, loadTimer;
+  const clearLoadTimer = () => { clearTimeout(loadTimer); loadTimer = undefined; };
+  const serviceDocument = url => navigationAllowed(service, url) || (smoke && url.startsWith('data:text/html'));
+  lastServiceURLs.set(id, SERVICES[service].url);
+  const failure = (code, message = connectionFailure(code, net.isOnline())) => {
+    clearLoadTimer();
+    if (views[id] !== view || view.webContents.isDestroyed() || showingErrorPage) return;
+    showingErrorPage = true; update('error', message);
+    void view.webContents.loadFile(path.join(__dirname, settings.language === 'en' ? 'offline-en.html' : 'offline.html')).catch(() => {});
+  };
+  view.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+    if (!mainFrame || inPlace) return;
+    clearLoadTimer();
+    if (serviceDocument(url)) {
+      showingErrorPage = false; update('loading');
+      if (navigationAllowed(service, url)) lastServiceURLs.set(id, url);
+      loadTimer = setTimeout(() => { view.webContents.stop(); failure(-118); }, 30000);
+      loadTimer.unref();
     }
   });
-  view.webContents.on('render-process-gone', () => update('error', t('Panel berhenti. Tekan Muat ulang.')));
+  view.webContents.on('did-navigate', (_event, _url, responseCode) => { if (responseCode >= 400) failure(-2); });
+  view.webContents.on('did-navigate-in-page', (_event, url, mainFrame) => {
+    if (mainFrame && navigationAllowed(service, url)) lastServiceURLs.set(id, url);
+  });
+  view.webContents.on('did-finish-load', () => {
+    clearLoadTimer();
+    if (!showingErrorPage && statuses[id]?.state !== 'error' && serviceDocument(view.webContents.getURL())) update('ready');
+  });
+  view.webContents.on('did-fail-load', (_e, code, _description, _url, mainFrame) => {
+    if (mainFrame && code !== -3) failure(code);
+  });
+  view.webContents.on('render-process-gone', () => { showingErrorPage = false; failure(-2, 'Halaman akun berhenti. Hubungkan ulang untuk membukanya kembali.'); });
+  view.webContents.once('destroyed', clearLoadTimer);
   void view.webContents.loadURL(smoke ? `data:text/html,<h1>${SERVICES[service].name} smoke fixture</h1>` : SERVICES[service].url).catch(() => {});
 }
 function closeAccount(id) {
+  lastServiceURLs.delete(id);
+  if (videoFullscreen?.id === id) videoFullscreen.exit();
   for (const child of childWindows.get(id) || []) if (!child.isDestroyed()) child.destroy();
   childWindows.delete(id);
   const view = views[id]; delete views[id]; delete blurStatuses[id]; statuses[id] = { state: 'paused' };
@@ -341,11 +378,35 @@ ipcMain.handle('language:set', (event, value) => editableUI(event) ? setLanguage
 ipcMain.handle('theme:set', (event, value) => { if (editableUI(event)) setTheme(value); });
 ipcMain.handle('window:action', (event, action) => { if (ownUI(event)) windowAction(action); });
 ipcMain.handle('ratio:set', (event, value) => { if (!editableUI(event)) return; settings.ratio = ratio(value); arrange(); });
+function reconnectAccount(id) {
+  const account = accountById(id), contents = views[id]?.webContents;
+  if (!account || !contents || contents.isDestroyed() || accountConcealed(id)) return;
+  videoFullscreen?.id === id && videoFullscreen.exit();
+  const target = lastServiceURLs.get(id);
+  void contents.loadURL(smoke ? `data:text/html,<h1>${SERVICES[account.service].name} smoke fixture</h1>` : navigationAllowed(account.service, target) ? target : SERVICES[account.service].url).catch(() => {});
+}
+function serviceSender(event, offline = false) {
+  const account = settings.accounts.find(account => views[account.id]?.webContents === event.sender);
+  if (!account || event.senderFrame !== event.sender.mainFrame) return null;
+  const url = event.senderFrame.url;
+  const allowed = offline ? ['offline.html', 'offline-en.html'].some(file => url === pathToFileURL(path.join(__dirname, file)).href) : trusted(account.service, url);
+  return allowed ? account : null;
+}
+ipcMain.on('service:activate', event => {
+  const account = serviceSender(event);
+  if (account?.permissions) void accountActivation.request(account.id);
+});
+ipcMain.on('service:retry', event => { const account = serviceSender(event, true); if (account) reconnectAccount(account.id); });
+ipcMain.handle('service:failure', event => {
+  const account = serviceSender(event, true);
+  return account ? { name: account.name, message: t(statuses[account.id]?.message || 'Gagal memuat', statuses[account.id]?.values) } : null;
+});
+ipcMain.on('network:changed', event => { if (ownUI(event)) send(); });
 ipcMain.handle('service:action', async (event, id, action) => {
   if (!editableUI(event)) return;
   const account = accountById(id); if (!account || accountConcealed(id)) return;
   const service = account.service;
-  if (action === 'reload') { if (!views[id]) return; void views[id].webContents.loadURL(smoke ? `data:text/html,<h1>${SERVICES[service].name} smoke fixture</h1>` : SERVICES[service].url).catch(() => {}); }
+  if (action === 'reload') reconnectAccount(id);
   if (action === 'browser') await external(SERVICES[service].url, id);
   if (action === 'permissions') {
     const result = await dialog.showMessageBox(win, { type: 'question', message: t('Izin untuk {name}',{name:account.name}), detail: t('Izinkan situs resmi layanan ini memakai kamera, mikrofon, dan notifikasi di DuoChat. Sistem operasi dapat meminta izin tambahan. Dukungan panggilan mengikuti layanan web.'), buttons: [t('Batal'), t('Izinkan'), t('Cabut izin')], defaultId: 0, cancelId: 0 });
@@ -449,13 +510,28 @@ if (primaryInstance) app.whenReady().then(async () => {
   idleTimer.unref();
   nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
   win = new BrowserWindow({ show: false, icon: windowIcon, width: settings.width, height: settings.height, minWidth: 1000, minHeight: 650, title: 'DuoChat', backgroundColor: '#edf2f1', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  accountActivation = createAccountActivation({
+    settings, locked: () => privacy.snapshot().locked,
+    reveal: () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (privacy.snapshot().locked) showOverlay('lock'); },
+    activate: (id, side) => {
+      const run = async () => {
+        if (privacy.snapshot().locked) { await accountActivation.request(id); return; }
+        if (!accountById(id)) return;
+        videoFullscreen.exit(); showOverlay(null);
+        if (!Object.values(settings.slots).includes(id)) { switchAccount(settings, side, id); save(); await syncAccounts(); }
+        if (!accountConcealed(id)) views[id]?.webContents.focus();
+      };
+      const operation = accountActions.then(run, run); accountActions = operation.catch(() => {}); return operation;
+    }
+  });
+  videoFullscreen = createVideoFullscreen({ win, arrange, eligible: id => Object.values(settings.slots).includes(id) && !accountConcealed(id) && !overlayMode });
   updates = createUpdates({ t, app, net, dialog, shell, getWindow: () => aboutWindow && !aboutWindow.isDestroyed() ? aboutWindow : win, getSettings: () => settings, save, notify: send });
   buildMenu();
   nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) updateColors(); });
   updateColors();
   shortcuts(win.webContents);
   win.on('enter-full-screen', () => { fullscreenHeaderVisible = false; updatePresentation(); });
-  win.on('leave-full-screen', () => { fullscreenHeaderVisible = false; updatePresentation(); });
+  win.on('leave-full-screen', () => { if (videoFullscreen?.id) videoFullscreen.exit(true, false); fullscreenHeaderVisible = false; updatePresentation(); });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   await win.loadFile(path.join(__dirname, 'index.html'));
@@ -475,7 +551,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   if (!smoke && app.isPackaged) updates.start();
   if (pendingFocus) focusExistingWindow();
   win.on('close', () => { save(); clearTimeout(saveTimer); for (const id of Object.keys(views)) closeAccount(id); if (overlay && !overlay.webContents.isDestroyed()) overlay.webContents.close(); });
-  if (smoke) setTimeout(() => require(dialogSmoke ? './presentation-smoke.cjs' : './smoke.cjs')({ app, win, views, settings, state, overlay, showOverlay, handleAccountAction, privacy, childWindows, powerMonitor, blurControllers, mediaGate, about: () => aboutWindow }).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1); }), 1600);
+  if (smoke) setTimeout(() => require(experienceSmoke ? './account-experience-smoke.cjs' : fullscreenSmoke ? './video-fullscreen-smoke.cjs' : dialogSmoke ? './presentation-smoke.cjs' : './smoke.cjs')({ app, win, views, settings, state, overlay, showOverlay, handleAccountAction, privacy, childWindows, powerMonitor, blurControllers, mediaGate, about: () => aboutWindow }).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1); }), 1600);
 });
 app.on('before-quit', () => { clearInterval(idleTimer); updates?.stop(); });
 app.on('window-all-closed', () => app.quit());

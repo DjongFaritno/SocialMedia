@@ -22,7 +22,7 @@ function validId(id) { return typeof id === 'string' && /^(whatsapp|telegram|acc
 function cleanAccount(raw, includeRetired = false) {
   if (!raw || !validId(raw.id) || !(Object.hasOwn(SERVICES, raw.service) || includeRetired && Object.hasOwn(RETIRED_SERVICES, raw.service))) return null;
   if (['whatsapp', 'telegram'].includes(raw.id) && raw.id !== raw.service) return null;
-  return { id: raw.id, service: raw.service, name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '') || SERVICES[raw.service]?.name || RETIRED_SERVICES[raw.service], keepActive: raw.keepActive === true, permissions: raw.permissions === true };
+  return { id: raw.id, service: raw.service, name: (typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '') || SERVICES[raw.service]?.name || RETIRED_SERVICES[raw.service], keepActive: raw.keepActive === true, permissions: raw.permissions === true, ...(['left', 'right'].includes(raw.lastSide) ? { lastSide: raw.lastSide } : {}) };
 }
 function accountState(raw) {
   const seen = new Set();
@@ -44,9 +44,12 @@ function partition(account) {
 }
 function switchAccount(settings, side, id) {
   if (!['left', 'right'].includes(side) || !settings.accounts.some(item => item.id === id)) return false;
+  for (const [slot, accountId] of Object.entries(settings.slots)) settings.accounts.find(item => item.id === accountId).lastSide = slot;
   const other = side === 'left' ? 'right' : 'left';
   if (settings.slots[other] === id) settings.slots[other] = settings.slots[side];
-  settings.slots[side] = id; return true;
+  settings.slots[side] = id;
+  for (const [slot, accountId] of Object.entries(settings.slots)) settings.accounts.find(item => item.id === accountId).lastSide = slot;
+  return true;
 }
 function liveAccounts(settings) { return settings.accounts.filter(item => Object.values(settings.slots).includes(item.id) || item.keepActive); }
 module.exports = { servicePageAllowed, SERVICES, MAX_ACCOUNTS, validId, cleanAccount, accountState, partition, switchAccount, liveAccounts };

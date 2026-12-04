@@ -2,6 +2,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { servicePermitted, nativeMediaGate } = require('../src/permissions.cjs');
 
+test('fullscreen is independent of camera permissions but restricted to trusted service pages', () => {
+ const url = 'https://web.whatsapp.com/';
+ assert.equal(servicePermitted('whatsapp', false, 'fullscreen', url, url), true);
+ assert.equal(servicePermitted('whatsapp', true, 'fullscreen', 'https://evil.test', url), false);
+ assert.equal(servicePermitted('whatsapp', true, 'fullscreen', url, 'https://evil.test'), false);
+ assert.equal(servicePermitted('whatsapp', true, 'fullscreen', url, null), false);
+});
+
 test('background notifications allow only enabled services with their exact worker origin', () => {
   for (const [id, origin, other] of [
     ['telegram', 'https://web.telegram.org', 'https://web.whatsapp.com'],

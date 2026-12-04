@@ -24,12 +24,18 @@ const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 function providerIcon(service) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${providerPaths[service] || ''}</svg>`; }
 function toast(message) { const el = document.querySelector('#toast'); el.textContent = t(message); el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 4200); }
 async function accountAction(action, input) { const result = await window.duo.accountAction(action, input); if (!result?.ok) toast(result?.error || t('Aksi belum berhasil.')); return result; }
+function accountStatus(account, state) {
+ const status = DuoAccountStatus.describe(account, state);
+ return { ...status, label: t(status.activity), description: t(status.detail, status.values) };
+}
 function renderRail(state) {
- const signature = JSON.stringify([state.accounts, state.slots, state.language]); if (renderRail.signature === signature) return; renderRail.signature = signature;
+ const signature = JSON.stringify([state.accounts, state.slots, state.statuses, state.networkOnline, state.language]); if (renderRail.signature === signature) return; renderRail.signature = signature;
+ const focused = document.activeElement?.dataset.account;
  document.querySelector('#rail-accounts').innerHTML = state.accounts.map(account => {
-  const side = Object.keys(state.slots).find(side => state.slots[side] === account.id);
-  return `<button class="rail-account ${account.service} ${side ? 'in-view' : account.keepActive ? '' : 'paused'}" data-account="${account.id}" aria-label="${escapeHTML(account.name)} · ${providerNames[account.service]}${side ? t(' · panel {side}', {side:t(side === 'left' ? 'kiri' : 'kanan')}) : ''}" title="${escapeHTML(account.name)} · ${providerNames[account.service]}">${providerIcon(account.service)}<small>${escapeHTML(account.name.slice(0, 2).toUpperCase())}</small>${side ? '<span class="rail-dot">' + (side === 'left' ? 'L' : 'R') + '</span>' : ''}</button>`;
+  const status = accountStatus(account, state), label = account.name + ' · ' + providerNames[account.service] + ' · ' + status.label + ' · ' + status.description;
+  return `<button class="rail-account ${account.service} ${Object.values(state.slots).includes(account.id) ? 'in-view' : status.kind === 'paused' ? 'paused' : ''}" data-account="${account.id}" data-status="${status.kind}" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}">${providerIcon(account.service)}<small>${escapeHTML(account.name.slice(0, 2).toUpperCase())}</small><span class="rail-dot" aria-hidden="true">${status.symbol}</span></button>`;
  }).join('');
+ if (focused) document.querySelector(`[data-account="${focused}"]`)?.focus();
 }
 function railEvents(getState) {
  document.addEventListener('click', event => {

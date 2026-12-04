@@ -33,7 +33,13 @@ function render(state) {
   const choices = state.accounts.map(item => `<option value="${item.id}">${escapeHTML(item.name)} · ${providerNames[item.service]}</option>`).join('');
   if (select.innerHTML !== choices) select.innerHTML = choices; select.value = account.id;
   const picker = document.querySelector(`#${side}-account-picker`); picker.textContent = account.name + " · " + providerNames[account.service]; picker.title = picker.textContent; picker.setAttribute("aria-expanded", String(state.overlayMode === "pick-" + side));
-  const status = state.statuses?.[account.id]; document.querySelector(`#${side}-status`).textContent = state.blurPanels[side] && state.blurStatuses?.[account.id] === 'error' ? t('Blur gagal · muat ulang') : status?.state === 'ready' ? t('Web dimuat') : status?.state === 'error' ? t(status.message || 'Gagal memuat', status.values) : t('Memuat…');
+  const status = state.statuses?.[account.id], activity = accountStatus(account, state);
+  const statusNode = document.querySelector(`#${side}-status`);
+  statusNode.textContent = state.blurPanels[side] && state.blurStatuses?.[account.id] === 'error' ? t('Blur gagal · muat ulang') : activity.description;
+  statusNode.title = activity.label + ' · ' + activity.description; statusNode.dataset.status = activity.kind;
+  const retry = document.querySelector(`[data-side="${side}"][data-action="reload"]`);
+  retry.textContent = t(activity.kind === 'error' ? 'Hubungkan ulang' : 'Muat ulang');
+  retry.title = t('Muat ulang hanya akun ini.');
   const placeholder = document.querySelector('#' + side + '-panel .placeholder p');
   placeholder.textContent = status?.state === 'error' ? t(status.message || 'Gagal memuat', status.values) : t('Memuat web resmi layanan…');
   const icon = document.querySelector(`#${side}-icon`); icon.className = 'provider-icon ' + account.service; icon.innerHTML = providerIcon(account.service);
@@ -70,3 +76,5 @@ document.querySelectorAll('[data-account-picker]').forEach(button => {
  button.addEventListener('click',open);
  button.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open();}});
 });
+
+for (const event of ['online', 'offline']) window.addEventListener(event, () => window.duo.networkChanged());

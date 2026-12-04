@@ -3,12 +3,12 @@ function render(state) {
  if (!state) return; currentState = state; DuoI18n.setLanguage(state.language); DuoI18n.apply(document); document.documentElement.dataset.theme = state.effectiveTheme;
  renderPrivacy(state); renderBlur(state);
  renderAccountPicker(state); renderRail(state); document.body.classList.toggle('rail-only', state.overlayMode === 'rail');
- const signature = JSON.stringify([state.accounts, state.slots, state.language]);
+ const signature = JSON.stringify([state.accounts, state.slots, state.statuses, state.networkOnline, state.language]);
  if (signature !== settingsSignature) {
   const focused = document.activeElement?.dataset.rename, caret = document.activeElement?.selectionStart; settingsSignature = signature;
   document.querySelector('#account-settings').innerHTML = state.accounts.map(account => {
-   const visible = Object.values(state.slots).includes(account.id);
-   return `<div class="settings-account"><span class="provider-icon ${account.service}">${providerIcon(account.service)}</span><div class="settings-caption"><input value="${escapeHTML(account.name)}" maxlength="40" data-rename="${account.id}" aria-label="${escapeHTML(t('Nama akun {name}',{name:account.name}))}"><small>${providerNames[account.service]} · ${visible ? t('Tampil di panel') : account.keepActive ? t('Aktif di latar belakang') : t('Dijeda')}</small></div><label class="keep-label"><input type="checkbox" data-keep="${account.id}" ${account.keepActive ? 'checked' : ''}> ${t('Tetap aktif')}</label><button data-remove="${account.id}" ${visible || state.accounts.length <= 2 ? 'disabled' : ''} aria-label="${escapeHTML(t('Hapus {name}',{name:account.name}))}">${t('Hapus')}</button></div>`;
+   const visible = Object.values(state.slots).includes(account.id), status = accountStatus(account, state);
+   return `<div class="settings-account"><span class="provider-icon ${account.service}">${providerIcon(account.service)}</span><div class="settings-caption"><input value="${escapeHTML(account.name)}" maxlength="40" data-rename="${account.id}" aria-label="${escapeHTML(t('Nama akun {name}',{name:account.name}))}"><small>${providerNames[account.service]} · ${escapeHTML(status.label)} · ${escapeHTML(status.description)}</small></div><label class="keep-label"><input type="checkbox" data-keep="${account.id}" ${account.keepActive ? 'checked' : ''}> ${t('Tetap aktif')}</label><button data-remove="${account.id}" ${visible || state.accounts.length <= 2 ? 'disabled' : ''} aria-label="${escapeHTML(t('Hapus {name}',{name:account.name}))}">${t('Hapus')}</button></div>`;
   }).join('');
   if (focused) { const input = document.querySelector(`[data-rename="${focused}"]`); input?.focus(); input?.setSelectionRange(caret, caret); }
  }
@@ -47,13 +47,14 @@ function renderAccountPicker(state) {
  const list=document.querySelector('#account-picker-list');list.hidden=!side;document.body.classList.toggle('account-picker-mode',Boolean(side));
  if (!side) return;
  list.setAttribute('aria-label',t(side==='left'?'Akun panel kiri':'Akun panel kanan'));
- const signature=JSON.stringify([side,state.accounts,state.slots,state.language]);
+ const signature=JSON.stringify([side,state.accounts,state.slots,state.statuses,state.networkOnline,state.language]);
  if(signature===pickerSignature)return;pickerSignature=signature;
  const focused=document.activeElement?.dataset.pickAccount;
  list.replaceChildren(...state.accounts.map(account=>{
   const button=document.createElement('button');button.type='button';button.className='account-option';button.dataset.pickAccount=account.id;
   button.setAttribute('role','option');button.setAttribute('aria-selected',String(account.id===state.slots[side]));
-  button.textContent=account.name+' · '+providerNames[account.service];button.title=button.textContent;button.tabIndex=account.id===state.slots[side]?0:-1;
+  const status=accountStatus(account,state);
+  button.textContent=account.name+' · '+providerNames[account.service]+' · '+status.label;button.dataset.status=status.kind;button.title=button.textContent+' · '+status.description;button.setAttribute('aria-label',button.title);button.tabIndex=account.id===state.slots[side]?0:-1;
   button.addEventListener('click',async()=>{
    if(button.disabled)return;button.disabled=true;
    try {const result=await accountAction('select',{side,id:account.id});if(result?.ok)await window.duo.overlay(null);}

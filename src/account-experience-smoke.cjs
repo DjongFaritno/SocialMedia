@@ -1,0 +1,41 @@
+const assert = require('node:assert/strict');
+module.exports = async ({ win, views, settings, state, handleAccountAction, privacy }) => {
+ const wait = async predicate => {
+  const deadline = Date.now() + 8000;
+  while (!await predicate()) { if (Date.now() > deadline) throw Error('Account experience transition timed out'); await new Promise(r => setTimeout(r, 40)); }
+ };
+ const primary = settings.accounts.find(a => a.id === settings.slots.left), original = { keepActive: primary.keepActive, permissions: primary.permissions };
+ const contents = views[primary.id].webContents, url = contents.getURL(), other = views[settings.slots.right].webContents;
+ primary.keepActive = true; primary.permissions = true;
+ let failing = false;
+ await contents.session.protocol.handle('https', () => new Response('<!doctype html><title>Account fixture</title>', { status: failing ? 503 : 200, headers: { 'Content-Type': 'text/html' } }));
+ const added = await handleAccountAction('add', { service: 'whatsapp', name: 'Other WhatsApp' });
+ assert.equal(added.ok, true);
+ await contents.loadURL('https://web.whatsapp.com/');
+ const click = () => contents.executeJavaScript("window.postMessage('duochat:notification-click', location.origin)");
+ await handleAccountAction('select', { side: 'left', id: added.id });
+ await click(); await wait(() => settings.slots.left === primary.id);
+ assert.equal(views[settings.slots.right].webContents, other);
+ assert.equal(primary.keepActive, true);
+ const password = 'notification-test-only';
+ assert.equal((await privacy.action('save', { newPassword: password, confirmPassword: password })).ok, true);
+ await handleAccountAction('select', { side: 'left', id: added.id });
+ privacy.lock(); await click(); await new Promise(r => setTimeout(r, 150));
+ assert.equal(settings.slots.left, added.id, 'Notification cannot bypass the lock');
+ assert.equal((await privacy.action('unlock', { password })).ok, true);
+ await wait(() => settings.slots.left === primary.id);
+ assert.equal((await privacy.action('disable', { currentPassword: password })).ok, true);
+ failing = true;
+ await contents.loadURL('https://web.whatsapp.com/unavailable').catch(() => {});
+ await wait(() => contents.getURL().endsWith('/offline.html') && !contents.isLoading());
+ assert.equal(state().statuses[primary.id].state, 'error');
+ await wait(async () => await contents.executeJavaScript('document.querySelector("#account-name").textContent') === primary.name);
+ await contents.executeJavaScript('document.querySelector("#retry").click()');
+ await wait(() => state().statuses[primary.id].state === 'ready');
+ assert.equal(views[settings.slots.right].webContents, other, 'Retry preserves the other account');
+ contents.session.protocol.unhandle('https');
+ Object.assign(primary, original);
+ settings.accounts = settings.accounts.filter(a => a.id !== added.id);
+ await contents.loadURL(url);
+ console.log('ACCOUNT EXPERIENCE PASS: sender-bound activation, same-service accounts, last panel, deferred unlock, HTTP error recovery and isolated retry.');
+};

@@ -17,7 +17,7 @@ app.whenReady().then(async()=>{
   if(url.pathname==='/sw.js')return new Response("self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('message',e=>{e.waitUntil(navigator.permissions.query({name:'notifications'}).then(p=>e.ports[0].postMessage(p.state)));});",{headers:{'Content-Type':'application/javascript'}});
   return new Response('<!doctype html><title>Local notification fixture</title>',{headers:{'Content-Type':'text/html'}});
  });
- win=new BrowserWindow({show:false,webPreferences:{session:ses,sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'../src/telegram-preload.cjs')}});
+ win=new BrowserWindow({show:false,webPreferences:{session:ses,sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'../src/service-preload.cjs')}});
  await win.loadURL('https://web.telegram.org/');
  const query=()=>win.webContents.executeJavaScript("(async()=>{await navigator.serviceWorker.register('/sw.js');const r=await navigator.serviceWorker.ready;return new Promise(resolve=>{const c=new MessageChannel();c.port1.onmessage=e=>resolve(e.data);r.active.postMessage('query',[c.port2]);});})()");
  const capabilities = await win.webContents.executeJavaScript("({persistent: 'showNotification' in ServiceWorkerRegistration.prototype, native: typeof Notification, node: typeof require, bridge: typeof window.duo})");
