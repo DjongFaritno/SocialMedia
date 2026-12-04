@@ -238,6 +238,10 @@ function addService(account) {
     });
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (!permitted(wc, permission, details.requestingUrl)) { callback(false); return; }
+      if (permission === 'fullscreen' && wc === views[id]?.webContents) {
+        void videoFullscreen.prepare(id, wc).then(ready => callback(ready && permitted(wc, permission, details.requestingUrl))).catch(() => callback(false));
+        return;
+      }
       if (permission !== 'media') { callback(true); return; }
       void mediaGate.requestTypes(details.mediaTypes || []).then(granted => callback(granted && permitted(wc, permission, details.requestingUrl))).catch(() => callback(false));
     });

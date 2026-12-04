@@ -5,7 +5,7 @@ const { createVideoFullscreen } = require('../src/video-fullscreen.cjs');
 function fixture(initial = false, platform = 'linux') {
  let simple = false;
  let fullscreen = initial, allowed = true, layouts = 0;
- const win = Object.assign(new EventEmitter(), { isSimpleFullScreen: () => simple, setSimpleFullScreen: value => { simple = value; }, isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
+ const win = Object.assign(new EventEmitter(), { isSimpleFullScreen: () => simple, setSimpleFullScreen: value => { simple = value; }, isFullScreen: () => fullscreen, setFullScreen: value => { fullscreen = value; win.emit(value ? 'enter-full-screen' : 'leave-full-screen'); }, isDestroyed: () => false, isMaximized: () => false, getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }), setContentBounds() {} });
  const contents = new EventEmitter();
  let exits = 0;
  Object.assign(contents, { isDestroyed: () => false, executeJavaScript: async () => { exits++; }, focus() {} });
@@ -73,4 +73,14 @@ test('macOS video uses simple fullscreen without starting a Spaces transition', 
  await new Promise(resolve => setImmediate(resolve));
  assert.equal(native.win.isSimpleFullScreen(), false);
  await native.controller.exit(); assert.equal(native.win.isFullScreen(), true);
+});
+
+test('macOS native Space is left before granting video fullscreen and restored afterwards', async () => {
+ const f = fixture(true, 'darwin');
+ assert.equal(await f.controller.prepare('video', f.contents), true);
+ assert.equal(f.win.isFullScreen(), false);
+ f.contents.emit('enter-html-full-screen'); await new Promise(resolve => setImmediate(resolve));
+ assert.equal(f.win.isSimpleFullScreen(), true);
+ await f.controller.exit();
+ assert.equal(f.win.isSimpleFullScreen(), false); assert.equal(f.win.isFullScreen(), true);
 });

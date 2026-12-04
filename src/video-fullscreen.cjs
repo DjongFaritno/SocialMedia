@@ -1,6 +1,6 @@
 // HTML fullscreen in a WebContentsView does not resize its native panel.
 function createVideoFullscreen({ win, arrange, eligible, platform = process.platform }) {
- let active = null, revision = 0;
+ let active = null, revision = 0, prepared = null;
  const exitDocument = contents => {
   return contents.isDestroyed() ? Promise.resolve() : contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(error => { console.warn('HTML fullscreen exit:', error.message); });
  };
@@ -20,24 +20,48 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
    };
    if (!previous.wasFullscreen && previous.bounds && win.isFullScreen()) win.once('leave-full-screen', restoreBounds);
    if (previous.simple) win.setSimpleFullScreen(false);
-   else if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
+   if (restoreWindow) win.setFullScreen(previous.wasFullscreen);
    if (!win.isFullScreen()) restoreBounds();
    arrange();
   };
   return requestDocument ? exitDocument(previous.contents).then(finish) : finish();
  }
+ async function prepare(id, contents) {
+  if (platform !== 'darwin' || !win.isFullScreen()) return true;
+  if (prepared || active || !eligible(id)) return false;
+  const entry = { id, contents, wasFullscreen: true }; prepared = entry;
+  // A WebContentsView cannot reliably acknowledge HTML fullscreen while its
+  // NSWindow is already in a native Space. Leave that Space before granting
+  // the HTML request, then restore it when the video exits.
+  const left = await new Promise(resolve => {
+   const done = () => { clearTimeout(timer); resolve(true); };
+   const timer = setTimeout(() => { win.removeListener('leave-full-screen', done); resolve(false); }, 8000);
+   win.once('leave-full-screen', done); win.setFullScreen(false);
+  });
+  if (!left || win.isDestroyed() || contents.isDestroyed() || !eligible(id)) {
+   prepared = null;
+   if (!win.isDestroyed()) win.setFullScreen(true);
+   return false;
+  }
+  entry.timer = setTimeout(() => {
+   if (prepared === entry) { prepared = null; if (!win.isDestroyed()) win.setFullScreen(true); }
+  }, 8000);
+  return true;
+ }
  function attach(id, contents) {
   contents.on('enter-html-full-screen', () => {
    if (!eligible(id)) { exitDocument(contents); return; }
    if (active?.contents === contents) return;
+   const preparation = prepared?.contents === contents ? prepared : null;
+   if (preparation) { clearTimeout(preparation.timer); prepared = null; }
    const previous = active;
    if (active) exit();
    revision++;
-   active = { id, contents, wasFullscreen: previous ? previous.wasFullscreen : win.isFullScreen(), bounds: previous ? previous.bounds : !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
+   active = { id, contents, wasFullscreen: preparation ? true : previous ? previous.wasFullscreen : win.isFullScreen(), bounds: previous ? previous.bounds : !win.isFullScreen() && !win.isMaximized() ? win.getContentBounds() : null };
    // Native macOS Spaces transitions can leave a child WebContentsView's
    // HTML fullscreen state waiting for a window-level acknowledgement. Video
    // uses the supported pre-Lion mode instead; existing native fullscreen stays.
-   active.simple = previous ? previous.simple : platform === 'darwin' && !active.wasFullscreen;
+   active.simple = previous ? previous.simple : platform === 'darwin' && (Boolean(preparation) || !active.wasFullscreen);
    const enterWindow = () => {
     if (active?.contents !== contents || win.isDestroyed()) return;
     if (active.simple) win.setSimpleFullScreen(true);
@@ -62,6 +86,6 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
    if (active?.contents === contents) exit(false);
   });
  }
- return { attach, exit, get id() { return active?.id; } };
+ return { attach, prepare, exit, get id() { return active?.id; } };
 }
 module.exports = { createVideoFullscreen };
