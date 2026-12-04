@@ -238,6 +238,7 @@ function addService(account) {
     });
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (!permitted(wc, permission, details.requestingUrl)) { callback(false); return; }
+      if (fullscreenSmoke && permission === 'fullscreen') console.log('VIDEO FULLSCREEN PERMISSION', id, win.isFullScreen());
       if (permission === 'fullscreen' && wc === views[id]?.webContents) {
         void videoFullscreen.prepare(id, wc).then(ready => callback(ready && permitted(wc, permission, details.requestingUrl))).catch(() => callback(false));
         return;
@@ -528,7 +529,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const operation = accountActions.then(run, run); accountActions = operation.catch(() => {}); return operation;
     }
   });
-  videoFullscreen = createVideoFullscreen({ win, arrange, eligible: id => Object.values(settings.slots).includes(id) && !accountConcealed(id) && !overlayMode });
+  videoFullscreen = createVideoFullscreen({ win, arrange, trace: (event, details) => { if (fullscreenSmoke) console.log('VIDEO FULLSCREEN EVENT', event, details); }, eligible: id => Object.values(settings.slots).includes(id) && !accountConcealed(id) && !overlayMode });
   updates = createUpdates({ t, app, net, dialog, shell, getWindow: () => aboutWindow && !aboutWindow.isDestroyed() ? aboutWindow : win, getSettings: () => settings, save, notify: send });
   buildMenu();
   nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) updateColors(); });

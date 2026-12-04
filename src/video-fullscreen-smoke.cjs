@@ -21,7 +21,7 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
  };
  const evaluate = (contents, script, gesture = false) => new Promise((resolve, reject) => {
   const timer = setTimeout(async () => {
-   console.error('VIDEO FULLSCREEN SCRIPT TIMEOUT', script, { native: win.isFullScreen(), simple: simpleFullscreen() });
+   console.error('VIDEO FULLSCREEN SCRIPT TIMEOUT', script, { native: win.isFullScreen(), simple: simpleFullscreen(), document: await contents.executeJavaScript('({ focused: document.hasFocus(), visibility: document.visibilityState, fullscreen: Boolean(document.fullscreenElement) })') });
    reject(Error('Fullscreen script timed out'));
   }, 12000);
   contents.executeJavaScript(script, gesture).then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
@@ -39,7 +39,8 @@ module.exports = async ({ win, views, settings, showOverlay }) => {
     await setNativeFullscreen(initiallyFullscreen);
     await new Promise(resolve => setTimeout(resolve, 200));
     const oldBounds = view.getBounds();
-    console.log('VIDEO FULLSCREEN REQUEST');
+    win.focus(); contents.focus();
+    console.log('VIDEO FULLSCREEN REQUEST', await contents.executeJavaScript('({ focused: document.hasFocus(), visibility: document.visibilityState, fullscreen: Boolean(document.fullscreenElement) })'));
     await evaluate(contents, 'document.querySelector("video").requestFullscreen()', true);
     console.log('VIDEO FULLSCREEN ENTERED');
     await wait(() => {

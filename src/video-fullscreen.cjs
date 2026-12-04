@@ -1,5 +1,5 @@
 // HTML fullscreen in a WebContentsView does not resize its native panel.
-function createVideoFullscreen({ win, arrange, eligible, platform = process.platform }) {
+function createVideoFullscreen({ win, arrange, eligible, platform = process.platform, trace = () => {} }) {
  let active = null, revision = 0, prepared = null;
  const exitDocument = contents => {
   return contents.isDestroyed() ? Promise.resolve() : contents.executeJavaScript('if (document.fullscreenElement) document.exitFullscreen()').catch(error => { console.warn('HTML fullscreen exit:', error.message); });
@@ -27,6 +27,7 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
   return requestDocument ? exitDocument(previous.contents).then(finish) : finish();
  }
  async function prepare(id, contents) {
+  trace('prepare', { id, native: win.isFullScreen() });
   if (platform !== 'darwin' || !win.isFullScreen()) return true;
   if (prepared || active || !eligible(id)) return false;
   const entry = { id, contents, wasFullscreen: true }; prepared = entry;
@@ -50,6 +51,7 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
  }
  function attach(id, contents) {
   contents.on('enter-html-full-screen', () => {
+   trace('enter-html', { id, native: win.isFullScreen(), prepared: Boolean(prepared) });
    if (!eligible(id)) { exitDocument(contents); return; }
    if (active?.contents === contents) return;
    const preparation = prepared?.contents === contents ? prepared : null;
@@ -78,7 +80,7 @@ function createVideoFullscreen({ win, arrange, eligible, platform = process.plat
     enterWindow();
    }
   });
-  contents.on('leave-html-full-screen', () => { if (active?.contents === contents) void exit(); });
+  contents.on('leave-html-full-screen', () => { trace('leave-html', { id }); if (active?.contents === contents) void exit(); });
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
    if (mainFrame && !inPlace && active?.contents === contents) exit();
   });
