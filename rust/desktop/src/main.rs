@@ -14,9 +14,17 @@ struct Store {
     smoke: bool,
     reports: Mutex<HashSet<String>>,
 }
+fn local_shell_url(url: &tauri::Url) -> bool {
+    url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && ((url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+            || (matches!(url.scheme(), "http" | "https")
+                && url.host_str() == Some("tauri.localhost")))
+}
 fn trusted(caller: &Webview) -> Result<(), String> {
     // Service WebViews have no capability to invoke native account commands.
-    if caller.label() != "shell" {
+    if caller.label() != "shell" || !local_shell_url(&caller.url().map_err(|e| e.to_string())?) {
         return Err("Only the local application shell may perform this action".into());
     }
     Ok(())
@@ -108,7 +116,7 @@ fn reconcile(
     Ok(())
 }
 #[tauri::command]
-fn snapshot(caller: Webview, store: tauri::State<Store>) -> Result<Settings, String> {
+async fn snapshot(caller: Webview, store: tauri::State<'_, Store>) -> Result<Settings, String> {
     trusted(&caller)?;
     Ok(store
         .settings
@@ -120,7 +128,7 @@ fn snapshot(caller: Webview, store: tauri::State<Store>) -> Result<Settings, Str
 async fn change_account(
     caller: Webview,
     app: tauri::AppHandle,
-    store: tauri::State<Store>,
+    store: tauri::State<'_, Store>,
     side: Side,
     id: Uuid,
 ) -> Result<Settings, String> {
@@ -131,7 +139,7 @@ async fn change_account(
 async fn keep_active(
     caller: Webview,
     app: tauri::AppHandle,
-    store: tauri::State<Store>,
+    store: tauri::State<'_, Store>,
     id: Uuid,
     enabled: bool,
 ) -> Result<Settings, String> {
@@ -142,7 +150,7 @@ async fn keep_active(
 async fn add_account(
     caller: Webview,
     app: tauri::AppHandle,
-    store: tauri::State<Store>,
+    store: tauri::State<'_, Store>,
     service: Service,
     name: String,
 ) -> Result<Settings, String> {
@@ -171,7 +179,7 @@ fn reconnect(caller: Webview, app: tauri::AppHandle, id: Uuid) -> Result<(), Str
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn smoke_identity(caller: Webview, store: tauri::State<Store>) -> Result<String, String> {
+fn smoke_identity(caller: Webview, store: tauri::State<'_, Store>) -> Result<String, String> {
     if !store.smoke || !caller.label().starts_with("account-") {
         return Err("Smoke mode disabled".into());
     }
@@ -181,7 +189,7 @@ fn smoke_identity(caller: Webview, store: tauri::State<Store>) -> Result<String,
 fn smoke_report(
     caller: Webview,
     app: tauri::AppHandle,
-    store: tauri::State<Store>,
+    store: tauri::State<'_, Store>,
     ok: bool,
     error: String,
 ) -> Result<(), String> {
@@ -234,12 +242,8 @@ fn main() {
                 .min_inner_size(1000.0, 650.0)
                 .build()?;
             win.add_child(
-                WebviewBuilder::new("shell", WebviewUrl::App("index.html".into())).on_navigation(
-                    |url| {
-                        matches!(url.scheme(), "tauri" | "http" | "https")
-                            && matches!(url.host_str(), Some("localhost" | "tauri.localhost"))
-                    },
-                ),
+                WebviewBuilder::new("shell", WebviewUrl::App("index.html".into()))
+                    .on_navigation(local_shell_url),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1360.0, 196.0),
             )?;
@@ -265,7 +269,7 @@ fn main() {
                             }
                         }
                         let store = app.state::<Store>();
-                        if let Ok(settings) = store.settings.lock() {
+                        if let Ok(settings) = store.settings.try_lock() {
                             if let Err(error) = reconcile(&app, &settings, &store.root) {
                                 eprintln!("Layout: {error}");
                             }

@@ -20,6 +20,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          cache-on-failure: true
       - run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - run: cargo test --manifest-path rust/Cargo.toml -p duochat-core --locked
       - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked -- -D warnings

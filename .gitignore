@@ -3,3 +3,5 @@ dist/
 *.log
 artifacts/
 rust/target/
+
+rust/desktop/gen/
