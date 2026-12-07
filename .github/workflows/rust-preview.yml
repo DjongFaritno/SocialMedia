@@ -1,0 +1,44 @@
+name: Rust Windows preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [rust-migration]
+    paths: ['rust/**', '.github/workflows/rust-preview.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/rust-preview.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - run: cargo test --manifest-path rust/Cargo.toml -p duochat-core --locked
+      - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --locked -- -D warnings
+      - run: cargo build --manifest-path rust/Cargo.toml -p duochat-rust-preview --release --locked
+      - name: Verify native WebView2 startup and profile isolation
+        shell: pwsh
+        run: |
+          $app = Start-Process ./rust/target/release/duochat-rust-preview.exe -ArgumentList '--smoke' -PassThru
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'WebView2 smoke timed out' }
+          if ($app.ExitCode -ne 0) { throw "WebView2 smoke failed: $($app.ExitCode)" }
+      - name: Record executable size
+        shell: pwsh
+        run: |
+          Get-Item ./rust/target/release/duochat-rust-preview.exe | Select-Object Name,Length | Format-Table | Out-File ./rust/target/release/size.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuoChat-Rust-Windows-preview
+          path: |
+            rust/target/release/duochat-rust-preview.exe
+            rust/target/release/size.txt
+            rust/README.md
+          retention-days: 14

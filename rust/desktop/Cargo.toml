@@ -1,0 +1,20 @@
+[package]
+name = "duochat-rust-preview"
+version = "3.0.0-alpha.1"
+edition = "2021"
+license = "MIT"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+duochat-core = { path = "../core" }
+tauri = { version = "2", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+

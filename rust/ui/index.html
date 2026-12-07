@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DuoChat Rust Preview</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<header><strong>DuoChat <small>Rust Preview</small></strong><span>Windows alpha · data terpisah dari DuoChat 2</span></header>
+<form id="add"><label>Tambah akun <select id="service" aria-label="Layanan"><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="discord">Discord</option><option value="x">X</option><option value="instagram">Instagram</option><option value="threads">Threads</option><option value="messenger">Messenger</option><option value="facebook">Facebook</option><option value="wechat">WeChat</option><option value="slack">Slack</option><option value="linkedin">LinkedIn</option></select></label><input id="name" aria-label="Nama akun" placeholder="Nama akun" maxlength="40" required><button>Tambah</button><span id="message" role="status" aria-live="polite">Memuat pengaturan…</span></form>
+<main>
+<section data-side="left"><label>Panel kiri <select class="account" aria-label="Akun panel kiri"></select></label><label><input type="checkbox" class="keep"> Tetap aktif saat berganti</label><button class="retry">Muat ulang</button></section>
+<section data-side="right"><label>Panel kanan <select class="account" aria-label="Akun panel kanan"></select></label><label><input type="checkbox" class="keep"> Tetap aktif saat berganti</label><button class="retry">Muat ulang</button></section>
+</main>
+<footer>Preview awal: multiakun dan master config. Privasi, blur, panggilan, dan klik notifikasi belum setara versi stabil.</footer>
+</body></html>
